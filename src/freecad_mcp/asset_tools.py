@@ -5,7 +5,8 @@ import os
 from pathlib import Path
 import subprocess
 from typing import Any
-from engineering_utils.cad.asset_jobs import PatternExportJob,FittingExportJob,NativeIngestJob,AssetBindJob,FabricationJob,CuttingDxfJob,PrototypeBatchJob,PrototypeRequest,FittingRequest,catalog
+from engineering_utils.cad.asset_jobs import PatternExportJob,FittingExportJob,NativeIngestJob,AssetBindJob,FabricationJob,CuttingDxfJob,PrototypeBatchJob,PrototypeRequest,FittingRequest
+from engineering_utils.cad import block_library
 from engineering_utils.cad.pattern_model import PatternSpec
 from engineering_utils.cad.fabrication import PlanarPart,FabricationRule
 from engineering_utils.cad.warehouse_flanges import FlangeRequest
@@ -40,20 +41,30 @@ def run_job(job)->dict[str,Any]:
 
 def register_asset_tools(mcp):
     @mcp.tool()
-    def cad_library_catalog(family:str|None=None,asset_root:str|None=None,query:str|None=None,limit:int=20,offset:int=0,view:str="summary")->dict[str,Any]:
-        """Discover equipment patterns and parametric piping fittings, sizes and examples.
+    def cad_library_catalog(family:str|None=None,asset_root:str|None=None,query:str|None=None,limit:int=20,offset:int=0,view:str="summary",slug:str|None=None)->dict[str,Any]:
+        """Find shared blocks and families, or show one canonical slug through block_library.
 
-        Optionally search latest vendor asset metadata under asset_root; binding
-        rechecks source bytes. The fittings section lists SCH80 PVC/CPVC pipe,
-        90-degree socket elbow, tee and socket flange requests for cad_fitting_export,
-        plus metallic flanges. Use view=summary for compact paged discovery,
-        view=schema with an exact family for its bounded parameters, or view=fittings
-        for fitting coverage. Plastic elbows use sourced curved paths; independent
-        molded-body profile qualification remains held.
-        Membership is distinct from procurement and source/service qualification.
+        Use view=schema with a family for its parameter contract, or view=fittings
+        for fitting request schemas. No second discovery index. Geometry selection
+        requires cad_block_resolve; missing geometry remains a hold.
         """
-        try:return {"ok":True,"result":catalog(family,asset_root=asset_root,query=query,limit=limit,offset=offset,view=view)}
-        except ValueError as exc:return {"ok":False,"error":str(exc)}
+        try:
+            return {"ok":True,"result":block_library.catalog(asset_root,family=family,query=query,limit=limit,offset=offset,view=view,slug=slug)}
+        except ValueError as exc:
+            return {"ok":False,"error":str(exc)}
+
+    @mcp.tool()
+    def cad_block_resolve(pin_path:str,footprints_path:str|None=None,lock_path:str|None=None,asset_root:str|None=None)->dict[str,Any]:
+        """Resolve sealed-pin geometry through block_library before any concept or render.
+
+        Returns every tag's selection, containment, candidates, class gaps and holds.
+        A missing block is a geometry_hold or refusal; never recreate a stand-in.
+        """
+        try:
+            result=block_library.resolve(asset_root,pin=pin_path,footprints=footprints_path,lock_path=lock_path)
+            return {"ok":not any((r['lock_selection'] or {}).get('status')=='refused' for r in result['rows']),"result":result}
+        except ValueError as exc:
+            return {"ok":False,"error":str(exc)}
 
     @mcp.tool()
     def cad_pattern_export(spec:PatternSpec,out_dir:str,slug:str,preview:bool=True)->dict[str,Any]:
