@@ -2,6 +2,23 @@
 
 # FreeCAD MCP
 
+## Puran Water fork and current integration
+
+This repository is Puran Water's FreeCAD integration fork. Use this checkout for the fork's extensions; the upstream package name on a package index does not identify this fork. Install the FreeCAD add-on and server from the same repository revision.
+
+```sh
+git clone https://github.com/puran-water/freecad-mcp.git
+cd freecad-mcp
+uv sync
+```
+
+Configure your MCP client to run `uv --directory /absolute/path/to/freecad-mcp run freecad-mcp`. FreeCAD and the local add-on must be running as described below.
+
+In current PuranOS, shared engineering records own the equipment identity and source basis. This integration realizes and inspects CAD geometry. [Studio](https://github.com/puran-water/PuranOS-public/blob/main/docs/studio.md) presents retained, revision-bound review publications; it is a separate application. Historical integration examples below do not grant the CAD model registry or issue authority.
+
+The upstream attribution and licence remain applicable. Maintained by [Puran Water](https://puranwater.com/) for engineering integration; [current workflow and specialist roles](https://github.com/puran-water/PuranOS-public).
+
+
 This repository is a FreeCAD MCP that allows you to control FreeCAD from Claude Desktop.
 
 
@@ -42,7 +59,7 @@ FreeCAD Addon directory is
 Please put `addon/FreeCADMCP` directory to the addon directory.
 
 ```bash
-git clone https://github.com/neka-nat/freecad-mcp.git
+git clone https://github.com/puran-water/freecad-mcp.git
 cd freecad-mcp
 cp -r addon/FreeCADMCP ~/.FreeCAD/Mod/
 ```
@@ -70,6 +87,8 @@ For user.
     "freecad": {
       "command": "uvx",
       "args": [
+        "--from",
+        "git+https://github.com/puran-water/freecad-mcp.git@main",
         "freecad-mcp"
       ]
     }
@@ -85,6 +104,8 @@ If you want to save token, you can set `only_text_feedback` to `true` and use on
     "freecad": {
       "command": "uvx",
       "args": [
+        "--from",
+        "git+https://github.com/puran-water/freecad-mcp.git@main",
         "freecad-mcp",
         "--only-text-feedback"
       ]
@@ -98,7 +119,7 @@ For developer.
 First, you need clone this repository.
 
 ```bash
-git clone https://github.com/neka-nat/freecad-mcp.git
+git clone https://github.com/puran-water/freecad-mcp.git
 ```
 
 ```json
@@ -138,7 +159,7 @@ This fork ([puran-water/freecad-mcp](https://github.com/puran-water/freecad-mcp)
 
 ### Architecture
 
-FreeCAD MCP serves as the **Engineering Truth** layer in the process engineering toolchain:
+The following retained examples illustrate the CAD realization layer. Current PuranOS authority remains in its shared engineering records:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
@@ -148,7 +169,7 @@ FreeCAD MCP serves as the **Engineering Truth** layer in the process engineering
 │   (Constraint Solver)          │                                      │
 │                                ▼                                      │
 │                    FreeCAD MCP ◄──────────────────────────────────   │
-│                    (Engineering Truth)                                │
+│                    (CAD realization)                                │
 │                         │                                             │
 │                         ├── import_sitefit_contract()                │
 │                         ├── create_equipment_envelope()              │
