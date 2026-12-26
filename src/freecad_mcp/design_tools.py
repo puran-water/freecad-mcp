@@ -115,7 +115,8 @@ def _clash_via_kernel(basis_path: str, blocks_root: str, *, backend: str = "buil
 def _run_cad_module(module: str, arguments: list[str], *, backend: str = "build123d") -> str:
     """Fixed shared entrypoints and argv only; no shell or caller-supplied code."""
     if module not in {"engineering_utils.cad.assets", "engineering_utils.cad.recipes",
-                      "engineering_utils.cad.review", "engineering_utils.cad.pattern_library",
+                      "engineering_utils.cad.review", "engineering_utils.cad.publish",
+                      "engineering_utils.cad.pattern_library",
                       "engineering_utils.cad.clearance"}:
         raise ValueError("CAD entrypoint is not allow-listed")
     if backend != "build123d":
@@ -131,9 +132,17 @@ def _run_cad_module(module: str, arguments: list[str], *, backend: str = "build1
     env["PYTHONPATH"] = src
     try:
         result = subprocess.run([kernel, "-m", module, *arguments], capture_output=True,
-                                text=True, timeout=1800 if module == "engineering_utils.cad.review" else 900, env=env)
+                                text=True, timeout=1800 if module in {"engineering_utils.cad.review",
+                                                                    "engineering_utils.cad.publish"} else 900, env=env)
     except subprocess.TimeoutExpired:
         return "CAD WORKER FAILED — timeout; inspect the output directory before retrying."
+    if module == "engineering_utils.cad.publish":
+        # An issue says on stdout what it found, errors first, between the stage lines of its progress; a refused one exits 1.
+        said = "\n".join(line for line in result.stdout.splitlines() if not line.startswith(('{"stage"', "[INFO")))
+        if "NOT ISSUED" in said:
+            return said[:8000] if len(said) <= 8000 else said[:7800] + "\n[cut]\nNOT ISSUED — nothing was written."
+        if not result.returncode:
+            return said[-8000:].strip()
     if result.returncode:
         return f"CAD WORKER FAILED ({result.returncode}) — no approval asserted.\n{result.stderr[-4000:]}"
     return result.stdout[-8000:].strip()
@@ -570,51 +579,35 @@ def register_design_tools(mcp, _unused_connection: Callable | None, add_screensh
     def cad_publish(
         ctx: Context, basis_path: str, blocks_root: str, out_dir: str,
         drawing_number: str, title: str, revision: str, issue_date: str,
-        plane: str = "xy", units: str = "in", pdf: bool = True,
-        hazard_path: str | None = None,
+        presentation_path: str, identity_paths: list[str], hazard_path: str,
+        hydraulics_path: str | None = None, pdf: bool = True,
+        destination: Literal["in_house", "project_external", "public"] = "project_external",
     ) -> list[TextContent]:
-        """Compose and issue a GA sheet from the basis.
+        """Issue a CAD basis: the A1 sheets of its review, its STEP, quantities and pipe files, under one manifest.
 
-        Validates the basis and the sheet first and writes nothing if either
-        fails — a DXF on disk gets emailed; a validation message does not.
+        Every gate runs first, and an issue that one of them refuses writes
+        nothing: the answer then names each finding. Issuing is NOT idempotent:
+        an issue is immutable, and a second one of the same drawing number and
+        revision is refused.
 
         Args:
+            presentation_path: the presentation JSON its review was drawn with,
+                which holds the project title, the client and the sections.
+            identity_paths: the register snapshots of engineering_utils.cad.registry
+                (equipment, components) that the model's identities are checked against.
             hazard_path: hazard_basis/v1 JSON carrying the APPROVED
-                hazardous-area inputs. Without it the compliance lens is
-                vacuous and CODE-NO-AREA-CLASSIFICATION blocks the issue, so
-                an issue is not reachable without one. CAD verifies geometry
-                against a classification somebody competent approved; it does
-                not originate one, which is why this is a separate document
-                rather than a field on the basis.
-
-        Issuing is NOT idempotent: a second call at the same drawing number and
-        revision is refused because the first issue is immutable.
+                hazardous-area inputs. CAD verifies geometry against a
+                classification somebody competent approved; it originates none.
+            hydraulics_path: hydraulic_basis/v1 JSON, the APPROVED line flows.
         """
-        from engineering_utils.cad.basis import basis_report
-        from engineering_utils.cad.publish import publish_project
-
-        try:
-            hazard = None
-            if hazard_path:
-                from engineering_utils.cad.hazardous_area import HazardBasis
-                hazard = HazardBasis.model_validate_json(
-                    Path(hazard_path).read_text())
-            basis, _ = _load(basis_path, blocks_root)
-            findings, manifest = publish_project(
-                basis, blocks_root, out_dir, drawing_number=drawing_number, title=title,
-                revision=revision, issue_date=issue_date, plane=plane, units=units,
-                pdf=pdf, hazard=hazard)
-        except Exception as exc:
-            return _text(f"Publish failed: {exc}")
-
-        report = basis_report(findings)
-        if manifest is None:
-            return _text(f"{report}\n\nNOT ISSUED — the basis does not validate; "
-                         "nothing was written.")
-        if not manifest.issuable:
-            problems = "\n".join(f"  {p}" for p in manifest.validation_problems)
-            return _text(f"{report}\n\nNOT ISSUED — the sheet does not validate:\n{problems}")
-        files = "\n".join(f"  {f}" for f in manifest.files)
-        return _text(f"{report}\n\nissued {manifest.drawing_number} rev "
-                     f"{manifest.revision} (hash {manifest.model_input_hash})\n{files}\n"
-                     f"open holds printed: {len(manifest.open_holds)}")
+        args = ["--basis", basis_path, "--blocks", blocks_root, "--out", out_dir,
+                "--drawing", drawing_number, "--title", title, "--revision", revision,
+                "--issue-date", issue_date, "--presentation", presentation_path,
+                "--hazard", hazard_path, "--destination", destination]
+        for path in identity_paths:
+            args.extend(["--identity", path])
+        if hydraulics_path is not None:
+            args.extend(["--hydraulics", hydraulics_path])
+        if not pdf:
+            args.append("--no-pdf")
+        return _text(_run_cad_module("engineering_utils.cad.publish", args))
